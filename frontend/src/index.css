@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #0b1220;
+  color: #e2e8f0;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.card {
+  @apply bg-panel border border-edge rounded-xl p-5;
+}
+
+.label {
+  @apply text-xs uppercase tracking-wider text-slate-400;
+}
+
+.value {
+  @apply text-2xl font-semibold text-white;
+}
+
+.btn {
+  @apply px-4 py-2 rounded-lg font-medium transition;
+}
+
+.btn-primary {
+  @apply btn bg-cyan-500 hover:bg-cyan-400 text-slate-900;
+}
+
+.btn-ghost {
+  @apply btn bg-slate-800 hover:bg-slate-700 text-slate-100 border border-edge;
+}
