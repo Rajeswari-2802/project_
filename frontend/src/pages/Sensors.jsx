@@ -1,82 +1,81 @@
-import { useEffect, useState } from "react"
-import { safeGet } from "../api/client.js"
-import DemoBadge from "../components/DemoBadge.jsx"
+import { useState } from "react"
+import { usePoll } from "../lib/usePoll.js"
+import { useSpec } from "../lib/spec.js"
+import { CONNECTION, timeAgo } from "../lib/status.js"
+import StatusPill from "../components/StatusPill.jsx"
+import ErrorNote from "../components/ErrorNote.jsx"
 
-const DEMO_MACHINES = ["LOOM-001", "LOOM-002", "LOOM-003", "LOOM-004"]
+const QUALITY_TONE = { OK: "good", MISSING: "warn", ERROR: "bad", DISCONNECTED: "bad" }
 
-const DEMO_SENSORS = {
-  "LOOM-003": [
-    { sensor_id: "S001", sensor_type: "vibration", location: "Bearing", sampling_rate_hz: 1000, calibration_status: "CALIBRATED", active: true },
-    { sensor_id: "S002", sensor_type: "acoustic", location: "Motor", sampling_rate_hz: 16000, calibration_status: "CALIBRATED", active: true },
-    { sensor_id: "S003", sensor_type: "temperature", location: "Bearing", sampling_rate_hz: 1, calibration_status: "CALIBRATED", active: true },
-    { sensor_id: "S004", sensor_type: "current", location: "Motor", sampling_rate_hz: 1000, calibration_status: "CALIBRATED", active: true },
-  ],
-}
-
+// Sensor health per machine: the live data quality the ESP32 reports, plus the registered sensors.
 export default function Sensors() {
-  const [machineId, setMachineId] = useState("LOOM-003")
-  const [sensors, setSensors] = useState([])
-  const [demo, setDemo] = useState(false)
-
-  useEffect(() => {
-    ;(async () => {
-      const r = await safeGet(`/api/sensors?machine_id=${machineId}`, DEMO_SENSORS[machineId] || [])
-      setSensors(r.data || [])
-      if (r.demo) setDemo(true)
-    })()
-  }, [machineId])
+  const spec = useSpec()
+  const ov = usePoll("/api/health/overview", 3000)
+  const machines = ov.data?.machines || []
+  const [sel, setSel] = useState(null)
+  const id = sel || machines[0]?.machine_id
+  const reg = usePoll(id ? `/api/sensors?machine_id=${id}` : null, 10000)
+  const m = machines.find((x) => x.machine_id === id)
+  const conn = CONNECTION[m?.connection?.connection] || { tone: "muted", text: "—" }
 
   return (
     <div>
-      <h1 className="text-2xl font-semibold text-white mb-4">
-        Sensors <DemoBadge show={demo} />
-      </h1>
-
-      <div className="mb-5">
-        <label className="label block mb-2">Select Machine</label>
-        <select
-          value={machineId}
-          onChange={(e) => setMachineId(e.target.value)}
-          className="px-3 py-2 rounded-lg bg-slate-900 border border-edge text-slate-100 outline-none focus:border-cyan-400"
-        >
-          {DEMO_MACHINES.map((m) => (
-            <option key={m} value={m}>{m}</option>
-          ))}
-        </select>
+      <h1 className="text-2xl font-semibold text-white mb-4">Sensors</h1>
+      <ErrorNote error={ov.error} />
+      <div className="flex flex-wrap gap-2 mb-4">
+        {machines.map((x) => (
+          <button key={x.machine_id} onClick={() => setSel(x.machine_id)}
+            className={`px-3 py-1 rounded-md text-sm border ${x.machine_id === id ? "border-cyan-500/50 text-cyan-300 bg-cyan-500/10" : "border-edge text-slate-400"}`}>{x.machine_id}</button>
+        ))}
       </div>
-
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-slate-400 border-b border-edge">
-              <th className="py-2 pr-4">Sensor</th>
-              <th className="py-2 pr-4">Type</th>
-              <th className="py-2 pr-4">Location</th>
-              <th className="py-2 pr-4">Sampling</th>
-              <th className="py-2 pr-4">Calibration</th>
-              <th className="py-2 pr-4">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sensors.map((s) => (
-              <tr key={s.sensor_id} className="border-b border-edge/50">
-                <td className="py-3 pr-4 text-white">{s.sensor_id}</td>
-                <td className="py-3 pr-4 text-slate-200 capitalize">{s.sensor_type}</td>
-                <td className="py-3 pr-4 text-slate-300">{s.location}</td>
-                <td className="py-3 pr-4 text-slate-300">
-                  {s.sampling_rate_hz ? `${s.sampling_rate_hz} Hz` : "—"}
-                </td>
-                <td className="py-3 pr-4 text-slate-300">{s.calibration_status}</td>
-                <td className="py-3 pr-4">
-                  <span className={s.active ? "text-emerald-400" : "text-slate-500"}>
-                    {s.active ? "● Connected" : "○ Inactive"}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {m && (
+        <>
+          <div className="card mb-4 flex flex-wrap items-center gap-4">
+            <div className="label">Edge device</div>
+            <span className="text-slate-200">{m.connection?.device_id || "none registered"}</span>
+            <StatusPill tone={conn.tone}>{conn.text}</StatusPill>
+            <span className="text-sm text-slate-400">last data {timeAgo(m.connection?.last_seen_at)}</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mb-4">
+            {(spec?.modalities || []).map((mod) => {
+              const q = m.connection?.sensor_quality?.[mod]
+              return (
+                <div key={mod} className="card">
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-200 capitalize">{mod}</span>
+                    <StatusPill tone={QUALITY_TONE[q] || "muted"}>{q || "no data"}</StatusPill>
+                  </div>
+                  <div className="text-xs text-slate-500 mt-1">{spec.sensors[mod]}</div>
+                  <div className="text-xs text-slate-500 mt-2">
+                    {spec.definitions.filter((d) => d.modality === mod).length} features
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          <div className="card overflow-x-auto">
+            <div className="label mb-2">Registered sensors</div>
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-xs text-slate-500">
+                <th className="py-1 font-normal">Sensor ID</th><th className="py-1 font-normal">Type</th><th className="py-1 font-normal">Location</th>
+                <th className="py-1 font-normal">Sampling</th><th className="py-1 font-normal">Calibration</th>
+              </tr></thead>
+              <tbody className="divide-y divide-edge">
+                {(reg.data || []).map((s) => (
+                  <tr key={s.sensor_id}>
+                    <td className="py-2 pr-4 text-slate-200">{s.sensor_id}</td>
+                    <td className="py-2 pr-4 text-slate-300 capitalize">{s.sensor_type}</td>
+                    <td className="py-2 pr-4 text-slate-400">{s.location}</td>
+                    <td className="py-2 pr-4 text-slate-400">{s.sampling_rate_hz} Hz</td>
+                    <td className="py-2 pr-4 text-slate-400">{s.calibration_status}</td>
+                  </tr>
+                ))}
+                {(reg.data || []).length === 0 && <tr><td colSpan={5} className="py-2 pr-4 text-slate-500">No sensors registered.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </div>
   )
 }

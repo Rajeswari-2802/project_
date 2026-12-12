@@ -32,7 +32,7 @@ FEATURE_SPEC_VERSION = "1.0"
 # Observation window settings from Paper 1, Table II (current is a proposal).
 SAMPLING = {
     "vibration":   {"sensor": "MPU6050",     "interface": "I2C",      "rate_hz": 1000, "window": 512, "overlap": 0.5},
-    "acoustic":    {"sensor": "MAX9814",     "interface": "ADC",      "rate_hz": 8000, "window": 512, "overlap": 0.0},
+    "acoustic":    {"sensor": "MAX4466",     "interface": "ADC",      "rate_hz": 8000, "window": 512, "overlap": 0.0},
     "temperature": {"sensor": "DS18B20",     "interface": "1-Wire",   "rate_hz": 0.5,  "window": 5,   "overlap": None},
     "current":     {"sensor": "SCT-013-000", "interface": "ADC",      "rate_hz": 1000, "window": 512, "overlap": 0.0},
 }
@@ -69,7 +69,7 @@ FEATURES: List[FeatureDef] = [
     FeatureDef(6,  "vibration_spectral_energy", "vibration",   "Vibration Spectral Energy", "",       "Frequency",
                "sum(|X(k)|^2)/N (normalisation to be confirmed)",  0.0, None),
 
-    # ---------------- Acoustic (MAX9814, DC removed, Hamming window) ----------------
+    # ---------------- Acoustic (MAX4466 electret mic, fixed gain, DC removed, Hamming window) ----------------
     FeatureDef(7,  "acoustic_rms",              "acoustic",    "Acoustic RMS",              "V",      "Time",
                "sqrt(sum(x^2)/N)",                                  0.0, 1.65),
     FeatureDef(8,  "zcr",                       "acoustic",    "Zero Crossing Rate",        "",       "Time",

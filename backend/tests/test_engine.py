@@ -225,3 +225,12 @@ def test_slow_drift_is_detected_not_learned_away(client):
         statuses += loom.run(1, fault=k / 400)
     assert statuses[-1] in ("ABNORMAL", "CRITICAL")
     assert len(engine_alerts("ENG-NORMAL")) == 1
+
+
+def test_engine_config_endpoint(client):
+    from services.health import config
+    assert client.get("/api/health/config").status_code == 401
+    body = client.get("/api/health/config", headers=headers(client)).json()
+    assert body["thresholds"]["warning"] == config.T_WARN
+    assert body["thresholds"]["critical"] == config.T_CRITICAL
+    assert body["persistence"] == {"window": config.PERSIST_WINDOW, "min_flagged": config.PERSIST_MIN}

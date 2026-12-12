@@ -71,6 +71,24 @@ def _latest(machine_id: str, db: Session) -> Optional[ConditionAssessment]:
             .first())
 
 
+@router.get("/config")
+def engine_config(user: User = Depends(get_current_user)):
+    """The engine's current (provisional) thresholds, so the dashboard shows the real values."""
+    return {
+        "engine_version": config.ENGINE_VERSION,
+        "provisional": True,
+        "thresholds": {"warning": config.T_WARN, "abnormal": config.T_ABNORMAL,
+                       "critical": config.T_CRITICAL, "sensor_agrees": config.MODALITY_FLAG},
+        "persistence": {"window": config.PERSIST_WINDOW, "min_flagged": config.PERSIST_MIN},
+        "health_zero_at": config.HEALTH_ZERO_AT,
+        "operating_state_current_a": {"off_below": config.OFF_MAX_CURRENT_A,
+                                      "idle_below": config.IDLE_MAX_CURRENT_A,
+                                      "high_load_from": config.HIGH_LOAD_MIN_CURRENT_A},
+        "baseline_windows_needed": config.MIN_BASELINE_SAMPLES,
+        "alert_cooldown_min": config.ALERT_COOLDOWN_MIN,
+    }
+
+
 @router.get("/overview")
 def overview(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     q = db.query(Machine).filter(Machine.active.is_(True))

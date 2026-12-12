@@ -13,6 +13,7 @@ import Maintenance from "./pages/Maintenance.jsx"
 import History from "./pages/History.jsx"
 import Alerts from "./pages/Alerts.jsx"
 import Sensors from "./pages/Sensors.jsx"
+import Recordings from "./pages/Recordings.jsx"
 
 function RequireAuth({ children }) {
   const { user } = useAuth()
@@ -43,6 +44,7 @@ export default function App() {
         <Route path="machines/:id/history" element={<History />} />
         <Route path="alerts" element={<Alerts />} />
         <Route path="sensors" element={<Sensors />} />
+        <Route path="recordings" element={<Recordings />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

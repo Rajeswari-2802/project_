@@ -14,7 +14,7 @@ export default function Topbar() {
 
   return (
     <header className="h-14 border-b border-edge bg-panel flex items-center justify-between px-5">
-      <div className="text-sm text-slate-400">{company} · Factory Overview</div>
+      <div className="text-sm text-slate-400">{company}</div>
       <div className="flex items-center gap-4">
         <div className="text-right leading-tight">
           <div className="text-sm text-slate-200">{user?.name}</div>

@@ -28,7 +28,9 @@ from models.user import User
 from schemas.telemetry import TelemetryAck, TelemetryV1
 from security.dependencies import ensure_machine_access, get_current_user
 from security.device_keys import device_key_matches
-from services.features.feature_spec import FEATURE_NAMES, FEATURE_SPEC_VERSION, OBSERVATION_PERIOD_S
+from services.features.feature_spec import (
+    FEATURE_NAMES, FEATURE_SPEC_VERSION, FEATURES, OBSERVATION_PERIOD_S, SAMPLING,
+)
 from services.preprocessing.validation import validate_feature_vector
 from services.health import engine
 
@@ -265,5 +267,15 @@ def machine_connection(machine_id: str, db: Session) -> dict:
 @router.get("/spec")
 def feature_spec():
     """The 17-feature spec, so the dashboard and firmware can check they agree."""
-    return {"feature_spec_version": FEATURE_SPEC_VERSION, "features": FEATURE_NAMES,
-            "observation_period_s": OBSERVATION_PERIOD_S}
+    return {
+        "feature_spec_version": FEATURE_SPEC_VERSION,
+        "features": FEATURE_NAMES,
+        "observation_period_s": OBSERVATION_PERIOD_S,
+        # Labels, units and sensors, so the dashboard never hardcodes them.
+        "definitions": [
+            {"index": f.index, "name": f.name, "modality": f.modality, "label": f.label,
+             "unit": f.unit, "domain": f.domain, "valid_min": f.valid_min, "valid_max": f.valid_max}
+            for f in FEATURES
+        ],
+        "sensors": {m: s["sensor"] for m, s in SAMPLING.items()},
+    }

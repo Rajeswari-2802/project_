@@ -1,12 +1,12 @@
 import { NavLink } from "react-router-dom"
-import { LayoutDashboard, Factory, AlertTriangle, Radio, History as HistoryIcon } from "lucide-react"
+import { LayoutDashboard, Factory, AlertTriangle, Radio, CircleDot } from "lucide-react"
 
 const items = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
   { to: "/machines", label: "Machines", icon: Factory },
   { to: "/alerts", label: "Alerts", icon: AlertTriangle },
   { to: "/sensors", label: "Sensors", icon: Radio },
-  { to: "/machines/LOOM-001/history", label: "History", icon: HistoryIcon },
+  { to: "/recordings", label: "Recordings", icon: CircleDot },
 ]
 
 export default function Sidebar() {

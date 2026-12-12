@@ -180,3 +180,13 @@ def test_admin_cannot_register_device_on_other_company_machine(client):
     h = login(client, "tel-admin@b.test")
     r = client.post("/api/devices", json={"device_id": "TEL-DEV-X", "machine_id": "TEL-M-1"}, headers=h)
     assert r.status_code == 404
+
+
+def test_spec_endpoint_serves_definitions(client):
+    r = client.get("/api/telemetry/spec")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["features"] == FEATURE_NAMES
+    assert [d["name"] for d in body["definitions"]] == FEATURE_NAMES
+    assert body["definitions"][0]["unit"] == "g"
+    assert body["sensors"]["acoustic"] == "MAX4466"

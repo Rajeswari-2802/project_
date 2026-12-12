@@ -1,85 +1,70 @@
-import { useEffect, useMemo, useState } from "react"
+import { useState } from "react"
 import { useParams } from "react-router-dom"
-import {
-  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
-} from "recharts"
-import MachineTabs from "../components/MachineTabs.jsx"
-import DemoBadge from "../components/DemoBadge.jsx"
-import { safeGet } from "../api/client.js"
+import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
+import { usePoll } from "../lib/usePoll.js"
+import { fmt, useSpec } from "../lib/spec.js"
+import { clock } from "../lib/status.js"
+import MachineHeader from "../components/MachineHeader.jsx"
 
-function generateSeries(base, amp, n = 60) {
-  return Array.from({ length: n }, (_, i) => ({
-    t: i,
-    v: base + Math.sin(i / 3) * amp + (Math.random() - 0.5) * amp * 0.4,
-  }))
-}
+const RANGES = [10, 30, 60]
 
+// Trends tab: the 17 features over the last N minutes, with the learned
+// baseline mean for the current operating state as a dashed line.
 export default function LiveSignals() {
   const { id } = useParams()
-  const [demo, setDemo] = useState(false)
-  const [vib, setVib] = useState([])
-  const [acu, setAcu] = useState([])
-  const [tmp, setTmp] = useState([])
-  const [cur, setCur] = useState([])
-
-  useEffect(() => {
-    ;(async () => {
-      const r = await safeGet(`/api/data/machine/${id}?limit=200`, null)
-      if (!r.data || !Array.isArray(r.data) || r.data.length === 0) {
-        setDemo(true)
-        setVib(generateSeries(1.8, 0.4))
-        setAcu(generateSeries(0.32, 0.08))
-        setTmp(generateSeries(48, 0.6))
-        setCur(generateSeries(4.3, 0.2))
-        return
-      }
-      // If real data exists, map it (best-effort — falls back if shape differs)
-      const v = r.data.map((r, i) => ({ t: i, v: r.values?.x ?? r.values?.vibration_rms ?? 0 }))
-      const a = r.data.map((r, i) => ({ t: i, v: r.values?.value ?? 0 }))
-      const tt = r.data.map((r, i) => ({ t: i, v: r.values?.temperature ?? r.values?.value ?? 0 }))
-      const c = r.data.map((r, i) => ({ t: i, v: r.values?.current ?? r.values?.value ?? 0 }))
-      setVib(v); setAcu(a); setTmp(tt); setCur(c)
-    })()
-  }, [id])
-
-  const charts = useMemo(
-    () => [
-      { key: "vibration", title: "Vibration", data: vib, color: "#22d3ee" },
-      { key: "acoustic", title: "Acoustic", data: acu, color: "#a78bfa" },
-      { key: "temperature", title: "Temperature", data: tmp, color: "#f59e0b" },
-      { key: "current", title: "Current", data: cur, color: "#34d399" },
-    ],
-    [vib, acu, tmp, cur]
-  )
+  const spec = useSpec()
+  const [minutes, setMinutes] = useState(10)
+  const hist = usePoll(`/api/telemetry/machine/${id}?minutes=${minutes}&limit=2000`, 4000)
+  const latest = usePoll(`/api/health/machine/${id}/latest`, 4000)
+  const base = usePoll(`/api/health/machine/${id}/baseline`, 10000)
+  const state = latest.data?.operating_state
+  const means = base.data?.states.find((s) => s.operating_state === state)?.means || {}
+  const rows = (hist.data || []).map((r) => ({ t: clock(r.window_end), ...r.features }))
 
   return (
     <div>
-      <h1 className="text-2xl font-semibold text-white mb-4">
-        {id} — Live Signals <DemoBadge show={demo} />
-      </h1>
-      <MachineTabs />
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {charts.map((c) => (
-          <div key={c.key} className="card">
-            <div className="flex items-center justify-between mb-3">
-              <div className="label">{c.title}</div>
-              <span className="text-[10px] text-emerald-400">● LIVE</span>
-            </div>
-            <div style={{ width: "100%", height: 180 }}>
-              <ResponsiveContainer>
-                <LineChart data={c.data}>
-                  <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" />
-                  <XAxis dataKey="t" stroke="#475569" tick={{ fontSize: 10 }} />
-                  <YAxis stroke="#475569" tick={{ fontSize: 10 }} />
-                  <Tooltip contentStyle={{ background: "#0f172a", border: "1px solid #1e293b" }} />
-                  <Line type="monotone" dataKey="v" stroke={c.color} strokeWidth={2} dot={false} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
+      <MachineHeader title="Feature trends" />
+      <div className="flex items-center gap-2 mb-4">
+        <span className="text-sm text-slate-400 mr-2">Last</span>
+        {RANGES.map((m) => (
+          <button key={m} onClick={() => setMinutes(m)}
+            className={`px-3 py-1 rounded-md text-sm border ${m === minutes ? "border-cyan-500/50 text-cyan-300 bg-cyan-500/10" : "border-edge text-slate-400 hover:text-slate-200"}`}>
+            {m} min
+          </button>
         ))}
+        <span className="text-xs text-slate-500 ml-4">{rows.length} windows · dashed line = normal {state || ""} baseline</span>
       </div>
+
+      {rows.length === 0 && !hist.loading && <div className="card text-sm text-slate-400">No data in this time range.</div>}
+
+      {spec && rows.length > 0 && spec.modalities.map((mod) => (
+        <div key={mod} className="mb-6">
+          <div className="label mb-2 capitalize">{mod} <span className="normal-case text-slate-500">· {spec.sensors[mod]}</span></div>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {spec.definitions.filter((d) => d.modality === mod).map((d) => (
+              <div key={d.name} className="card !p-3">
+                <div className="flex justify-between text-xs mb-1">
+                  <span className="text-slate-300">{d.label}{d.unit && <span className="text-slate-500"> ({d.unit})</span>}</span>
+                  <span className="text-white tabular-nums">{fmt(rows[rows.length - 1]?.[d.name])}</span>
+                </div>
+                <ResponsiveContainer width="100%" height={110}>
+                  <LineChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: -18 }}>
+                    <CartesianGrid stroke="#1e293b" vertical={false} />
+                    <XAxis dataKey="t" hide />
+                    <YAxis tick={{ fontSize: 10, fill: "#64748b" }} domain={["auto", "auto"]} tickFormatter={(v) => fmt(v, 2)} width={50} />
+                    <Tooltip contentStyle={{ background: "#0b1220", border: "1px solid #1e293b", fontSize: 12 }}
+                      formatter={(v) => [fmt(v, 4), d.label]} labelStyle={{ color: "#94a3b8" }} />
+                    {means[d.name] !== undefined && (
+                      <ReferenceLine y={means[d.name]} stroke="#38bdf8" strokeDasharray="4 4" ifOverflow="extendDomain" />
+                    )}
+                    <Line type="monotone" dataKey={d.name} stroke="#22d3ee" dot={false} strokeWidth={1.5} isAnimationActive={false} connectNulls={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
