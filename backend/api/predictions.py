@@ -9,9 +9,19 @@ from sqlalchemy.orm import Session
 
 from database.connection import get_db
 from models.prediction import Prediction
+from models.user import COMPANY_ADMIN, OPERATOR, SUPER_ADMIN, TECHNICIAN, User
+from security.dependencies import (
+    can_access_machine,
+    ensure_machine_access,
+    get_current_user,
+    require_roles,
+    scope_by_machine,
+)
 
 
 router = APIRouter(prefix="/api/predictions", tags=["Predictions"])
+
+admin_only = require_roles(SUPER_ADMIN, COMPANY_ADMIN)
 
 
 OPERATING_STATES = {"OFF", "STARTUP", "IDLE", "STEADY_RUN", "HIGH_LOAD", "STOPPING"}
@@ -118,7 +128,8 @@ def _to_dict(p: Prediction) -> dict:
 # ---------- Endpoints ----------
 
 @router.post("", response_model=PredictionResponse, status_code=201)
-def create_prediction(payload: PredictionCreate, db: Session = Depends(get_db)):
+def create_prediction(payload: PredictionCreate, db: Session = Depends(get_db), user: User = Depends(admin_only)):
+    ensure_machine_access(payload.machine_id, user, db)
     p = Prediction(
         machine_id=payload.machine_id,
         timestamp=_norm_ts(payload.timestamp),
@@ -147,8 +158,9 @@ def list_predictions(
     severity: Optional[str] = Query(default=None),
     limit: int = Query(default=100, ge=1, le=5000),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
-    q = db.query(Prediction)
+    q = scope_by_machine(db.query(Prediction), Prediction.machine_id, user, db)
     if machine_id:
         q = q.filter(Prediction.machine_id == machine_id)
     if condition:
@@ -163,8 +175,9 @@ def list_predictions(
 def count_predictions(
     machine_id: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
-    q = db.query(Prediction)
+    q = scope_by_machine(db.query(Prediction), Prediction.machine_id, user, db)
     if machine_id:
         q = q.filter(Prediction.machine_id == machine_id)
     return {"count": q.count()}
@@ -175,7 +188,9 @@ def get_machine_predictions(
     machine_id: str,
     limit: int = Query(default=100, ge=1, le=5000),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
+    ensure_machine_access(machine_id, user, db)
     rows = (
         db.query(Prediction)
         .filter(Prediction.machine_id == machine_id)
@@ -187,7 +202,8 @@ def get_machine_predictions(
 
 
 @router.get("/machine/{machine_id}/latest", response_model=PredictionResponse)
-def get_latest(machine_id: str, db: Session = Depends(get_db)):
+def get_latest(machine_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    ensure_machine_access(machine_id, user, db)
     p = (
         db.query(Prediction)
         .filter(Prediction.machine_id == machine_id)
@@ -200,7 +216,8 @@ def get_latest(machine_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/machine/{machine_id}/summary")
-def get_summary(machine_id: str, db: Session = Depends(get_db)):
+def get_summary(machine_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    ensure_machine_access(machine_id, user, db)
     rows = (
         db.query(Prediction)
         .filter(Prediction.machine_id == machine_id)
@@ -230,9 +247,9 @@ def get_summary(machine_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/{prediction_id}", response_model=PredictionResponse)
-def get_prediction(prediction_id: int, db: Session = Depends(get_db)):
+def get_prediction(prediction_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     p = db.query(Prediction).filter_by(id=prediction_id).first()
-    if not p:
+    if not p or not can_access_machine(p.machine_id, user, db):
         raise HTTPException(404, f"Prediction '{prediction_id}' not found.")
     return _to_dict(p)
 # ---------- Auto ML prediction ----------
@@ -242,6 +259,7 @@ def auto_predict(
     machine_id: str = Query(...),
     features: Dict[str, float] = None,
     db: Session = Depends(get_db),
+    user: User = Depends(admin_only),
 ):
     """
     Run the two-stage ML pipeline and store the result.
@@ -252,6 +270,7 @@ def auto_predict(
       ...
     }
     """
+    ensure_machine_access(machine_id, user, db)
     if not features:
         raise HTTPException(400, "Provide feature dict in body.")
 
@@ -285,6 +304,7 @@ def analyze_machine(
     machine_id: str = Query(..., description="Machine ID"),
     features: Dict[str, float] = None,
     db: Session = Depends(get_db),
+    user: User = Depends(admin_only),
 ):
     """
     Run the complete SUMA-TEX ML pipeline:
@@ -299,6 +319,7 @@ def analyze_machine(
             ↓
         Stored in database
     """
+    ensure_machine_access(machine_id, user, db)
     if not features:
         raise HTTPException(400, "Provide feature dict in body.")
 

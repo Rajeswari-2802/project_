@@ -6,9 +6,20 @@ from sqlalchemy.orm import Session
 
 from database.connection import get_db
 from models.sensor import Sensor
+from models.user import COMPANY_ADMIN, OPERATOR, SUPER_ADMIN, TECHNICIAN, User
+from security.dependencies import (
+    can_access_machine,
+    ensure_machine_access,
+    get_current_user,
+    require_roles,
+    scope_by_machine,
+)
 
 
 router = APIRouter(prefix="/api/sensors", tags=["Sensors"])
+
+admin_only = require_roles(SUPER_ADMIN, COMPANY_ADMIN)
+calibrators = require_roles(SUPER_ADMIN, COMPANY_ADMIN, TECHNICIAN)
 
 
 SUPPORTED_SENSOR_TYPES = {"vibration", "acoustic", "temperature", "current"}
@@ -66,7 +77,8 @@ def _validate_calibration(c: str) -> str:
 # ---------- Endpoints ----------
 
 @router.post("", response_model=SensorResponse, status_code=201)
-def create_sensor(payload: SensorCreate, db: Session = Depends(get_db)):
+def create_sensor(payload: SensorCreate, db: Session = Depends(get_db), user: User = Depends(admin_only)):
+    ensure_machine_access(payload.machine_id, user, db)
     if db.query(Sensor).filter_by(sensor_id=payload.sensor_id).first():
         raise HTTPException(409, f"Sensor '{payload.sensor_id}' already exists.")
 
@@ -87,8 +99,9 @@ def list_sensors(
     sensor_type: Optional[str] = Query(default=None),
     active_only: bool = Query(default=False),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
-    q = db.query(Sensor)
+    q = scope_by_machine(db.query(Sensor), Sensor.machine_id, user, db)
     if machine_id:
         q = q.filter(Sensor.machine_id == machine_id)
     if sensor_type:
@@ -99,22 +112,23 @@ def list_sensors(
 
 
 @router.get("/machine/{machine_id}", response_model=List[SensorResponse])
-def get_machine_sensors(machine_id: str, db: Session = Depends(get_db)):
+def get_machine_sensors(machine_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    ensure_machine_access(machine_id, user, db)
     return db.query(Sensor).filter_by(machine_id=machine_id).order_by(Sensor.sensor_id).all()
 
 
 @router.get("/{sensor_id}", response_model=SensorResponse)
-def get_sensor(sensor_id: str, db: Session = Depends(get_db)):
+def get_sensor(sensor_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     s = db.query(Sensor).filter_by(sensor_id=sensor_id).first()
-    if not s:
+    if not s or not can_access_machine(s.machine_id, user, db):
         raise HTTPException(404, f"Sensor '{sensor_id}' not found.")
     return s
 
 
 @router.put("/{sensor_id}", response_model=SensorResponse)
-def update_sensor(sensor_id: str, payload: SensorUpdate, db: Session = Depends(get_db)):
+def update_sensor(sensor_id: str, payload: SensorUpdate, db: Session = Depends(get_db), user: User = Depends(admin_only)):
     s = db.query(Sensor).filter_by(sensor_id=sensor_id).first()
-    if not s:
+    if not s or not can_access_machine(s.machine_id, user, db):
         raise HTTPException(404, f"Sensor '{sensor_id}' not found.")
 
     data = payload.model_dump(exclude_unset=True)
@@ -136,9 +150,10 @@ def update_calibration(
     sensor_id: str,
     calibration_status: str = Query(...),
     db: Session = Depends(get_db),
+    user: User = Depends(calibrators),
 ):
     s = db.query(Sensor).filter_by(sensor_id=sensor_id).first()
-    if not s:
+    if not s or not can_access_machine(s.machine_id, user, db):
         raise HTTPException(404, f"Sensor '{sensor_id}' not found.")
 
     s.calibration_status = _validate_calibration(calibration_status)
@@ -148,9 +163,9 @@ def update_calibration(
 
 
 @router.delete("/{sensor_id}", response_model=SensorResponse)
-def deactivate_sensor(sensor_id: str, db: Session = Depends(get_db)):
+def deactivate_sensor(sensor_id: str, db: Session = Depends(get_db), user: User = Depends(admin_only)):
     s = db.query(Sensor).filter_by(sensor_id=sensor_id).first()
-    if not s:
+    if not s or not can_access_machine(s.machine_id, user, db):
         raise HTTPException(404, f"Sensor '{sensor_id}' not found.")
 
     s.active = False

@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime
+from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey
 from sqlalchemy.sql import func
 
 from database.connection import Base
@@ -9,6 +9,8 @@ class Machine(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     machine_id = Column(String(50), unique=True, nullable=False, index=True)
+    # Owning company. NULL = not yet assigned (visible to SUPER_ADMIN only).
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=True, index=True)
     machine_type = Column(String(100), nullable=False)
     manufacturer = Column(String(100), nullable=True)
     model = Column(String(100), nullable=True)

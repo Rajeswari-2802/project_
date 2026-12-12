@@ -5,10 +5,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from database.connection import get_db
+from models.company import Company
 from models.machine import Machine
+from models.user import COMPANY_ADMIN, SUPER_ADMIN, User
+from security.dependencies import ensure_machine_access, get_current_user, require_roles
 
 
 router = APIRouter(prefix="/api/machines", tags=["Machines"])
+
+admin_only = require_roles(SUPER_ADMIN, COMPANY_ADMIN)
 
 
 # ---------- Schemas ----------
@@ -21,6 +26,9 @@ class MachineCreate(BaseModel):
     rated_rpm: Optional[float] = Field(default=None, gt=0)
     motor_rating_kw: Optional[float] = Field(default=None, gt=0)
     location: Optional[str] = Field(default=None, max_length=150)
+    # Only used when a SUPER_ADMIN creates a machine. Company admins always
+    # create machines in their own company.
+    company_id: Optional[int] = None
 
 
 class MachineUpdate(BaseModel):
@@ -31,10 +39,12 @@ class MachineUpdate(BaseModel):
     motor_rating_kw: Optional[float] = None
     location: Optional[str] = None
     active: Optional[bool] = None
+    company_id: Optional[int] = None  # SUPER_ADMIN only: move machine to another company
 
 
 class MachineResponse(BaseModel):
     machine_id: str
+    company_id: Optional[int] = None
     machine_type: str
     manufacturer: Optional[str] = None
     model: Optional[str] = None
@@ -47,14 +57,29 @@ class MachineResponse(BaseModel):
         from_attributes = True
 
 
+def _check_company(company_id: Optional[int], db: Session) -> None:
+    if company_id is not None and not db.query(Company).filter_by(id=company_id).first():
+        raise HTTPException(400, f"Company {company_id} does not exist.")
+
+
 # ---------- Endpoints ----------
 
 @router.post("", response_model=MachineResponse, status_code=201)
-def create_machine(payload: MachineCreate, db: Session = Depends(get_db)):
+def create_machine(
+    payload: MachineCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(admin_only),
+):
     if db.query(Machine).filter_by(machine_id=payload.machine_id).first():
         raise HTTPException(409, f"Machine '{payload.machine_id}' already exists.")
 
-    m = Machine(**payload.model_dump())
+    data = payload.model_dump()
+    if user.role == SUPER_ADMIN:
+        _check_company(data["company_id"], db)
+    else:
+        data["company_id"] = user.company_id
+
+    m = Machine(**data)
     db.add(m)
     db.commit()
     db.refresh(m)
@@ -65,28 +90,37 @@ def create_machine(payload: MachineCreate, db: Session = Depends(get_db)):
 def list_machines(
     active_only: bool = Query(default=False),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     q = db.query(Machine)
+    if user.role != SUPER_ADMIN:
+        q = q.filter(Machine.company_id == user.company_id)
     if active_only:
         q = q.filter(Machine.active.is_(True))
     return q.order_by(Machine.machine_id).all()
 
 
 @router.get("/{machine_id}", response_model=MachineResponse)
-def get_machine(machine_id: str, db: Session = Depends(get_db)):
-    m = db.query(Machine).filter_by(machine_id=machine_id).first()
-    if not m:
-        raise HTTPException(404, f"Machine '{machine_id}' not found.")
-    return m
+def get_machine(machine_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return ensure_machine_access(machine_id, user, db)
 
 
 @router.put("/{machine_id}", response_model=MachineResponse)
-def update_machine(machine_id: str, payload: MachineUpdate, db: Session = Depends(get_db)):
-    m = db.query(Machine).filter_by(machine_id=machine_id).first()
-    if not m:
-        raise HTTPException(404, f"Machine '{machine_id}' not found.")
+def update_machine(
+    machine_id: str,
+    payload: MachineUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(admin_only),
+):
+    m = ensure_machine_access(machine_id, user, db)
 
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    if "company_id" in changes:
+        if user.role != SUPER_ADMIN:
+            raise HTTPException(403, "Only a SUPER_ADMIN can move a machine to another company.")
+        _check_company(changes["company_id"], db)
+
+    for field, value in changes.items():
         setattr(m, field, value)
 
     db.commit()
@@ -95,11 +129,8 @@ def update_machine(machine_id: str, payload: MachineUpdate, db: Session = Depend
 
 
 @router.delete("/{machine_id}", response_model=MachineResponse)
-def deactivate_machine(machine_id: str, db: Session = Depends(get_db)):
-    m = db.query(Machine).filter_by(machine_id=machine_id).first()
-    if not m:
-        raise HTTPException(404, f"Machine '{machine_id}' not found.")
-
+def deactivate_machine(machine_id: str, db: Session = Depends(get_db), user: User = Depends(admin_only)):
+    m = ensure_machine_access(machine_id, user, db)
     m.active = False
     db.commit()
     db.refresh(m)

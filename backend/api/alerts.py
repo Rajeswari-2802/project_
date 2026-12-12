@@ -7,9 +7,19 @@ from sqlalchemy.orm import Session
 
 from database.connection import get_db
 from models.alert import Alert
+from models.user import COMPANY_ADMIN, OPERATOR, SUPER_ADMIN, TECHNICIAN, User
+from security.dependencies import (
+    can_access_machine,
+    ensure_machine_access,
+    get_current_user,
+    require_roles,
+    scope_by_machine,
+)
 
 
 router = APIRouter(prefix="/api/alerts", tags=["Alerts"])
+
+admin_only = require_roles(SUPER_ADMIN, COMPANY_ADMIN)
 
 
 SEVERITIES = {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
@@ -95,7 +105,8 @@ def _to_dict(a: Alert) -> dict:
 # ---------- Endpoints ----------
 
 @router.post("", response_model=AlertResponse, status_code=201)
-def create_alert(payload: AlertCreate, db: Session = Depends(get_db)):
+def create_alert(payload: AlertCreate, db: Session = Depends(get_db), user: User = Depends(admin_only)):
+    ensure_machine_access(payload.machine_id, user, db)
     a = Alert(
         machine_id=payload.machine_id,
         timestamp=_norm_ts(payload.timestamp),
@@ -121,8 +132,9 @@ def list_alerts(
     active_only: bool = Query(default=False),
     limit: int = Query(default=100, ge=1, le=5000),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
-    q = db.query(Alert)
+    q = scope_by_machine(db.query(Alert), Alert.machine_id, user, db)
     if machine_id:
         q = q.filter(Alert.machine_id == machine_id)
     if severity:
@@ -140,8 +152,9 @@ def count_alerts(
     machine_id: Optional[str] = Query(default=None),
     active_only: bool = Query(default=False),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
-    q = db.query(Alert)
+    q = scope_by_machine(db.query(Alert), Alert.machine_id, user, db)
     if machine_id:
         q = q.filter(Alert.machine_id == machine_id)
     if active_only:
@@ -150,18 +163,27 @@ def count_alerts(
 
 
 @router.get("/{alert_id}", response_model=AlertResponse)
-def get_alert(alert_id: int, db: Session = Depends(get_db)):
+def get_alert(alert_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     a = db.query(Alert).filter_by(id=alert_id).first()
-    if not a:
+    if not a or not can_access_machine(a.machine_id, user, db):
         raise HTTPException(404, f"Alert '{alert_id}' not found.")
     return _to_dict(a)
 
 
 @router.patch("/{alert_id}", response_model=AlertResponse)
-def update_alert(alert_id: int, payload: AlertUpdate, db: Session = Depends(get_db)):
+def update_alert(
+    alert_id: int,
+    payload: AlertUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
     a = db.query(Alert).filter_by(id=alert_id).first()
-    if not a:
+    if not a or not can_access_machine(a.machine_id, user, db):
         raise HTTPException(404, f"Alert '{alert_id}' not found.")
+
+    # Operators may acknowledge an alert; resolving it needs a technician or admin.
+    if user.role == OPERATOR and payload.status is not None and _status(payload.status) != "ACKNOWLEDGED":
+        raise HTTPException(403, "Operators can only acknowledge alerts.")
 
     now = datetime.now(timezone.utc)
 
@@ -187,7 +209,9 @@ def get_machine_alerts(
     active_only: bool = Query(default=False),
     limit: int = Query(default=100, ge=1, le=5000),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
+    ensure_machine_access(machine_id, user, db)
     q = db.query(Alert).filter(Alert.machine_id == machine_id)
     if active_only:
         q = q.filter(Alert.status != "RESOLVED")
@@ -196,7 +220,8 @@ def get_machine_alerts(
 
 
 @router.get("/machine/{machine_id}/latest", response_model=AlertResponse)
-def get_latest_machine_alert(machine_id: str, db: Session = Depends(get_db)):
+def get_latest_machine_alert(machine_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    ensure_machine_access(machine_id, user, db)
     a = (
         db.query(Alert)
         .filter(Alert.machine_id == machine_id)
@@ -209,9 +234,9 @@ def get_latest_machine_alert(machine_id: str, db: Session = Depends(get_db)):
 
 
 @router.delete("/{alert_id}", response_model=AlertResponse)
-def delete_alert(alert_id: int, db: Session = Depends(get_db)):
+def delete_alert(alert_id: int, db: Session = Depends(get_db), user: User = Depends(admin_only)):
     a = db.query(Alert).filter_by(id=alert_id).first()
-    if not a:
+    if not a or not can_access_machine(a.machine_id, user, db):
         raise HTTPException(404, f"Alert '{alert_id}' not found.")
     data = _to_dict(a)
     db.delete(a)

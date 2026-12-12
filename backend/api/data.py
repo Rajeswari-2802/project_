@@ -7,9 +7,19 @@ from sqlalchemy.orm import Session
 
 from database.connection import get_db
 from models.sensor_data import SensorData
+from models.user import COMPANY_ADMIN, OPERATOR, SUPER_ADMIN, TECHNICIAN, User
+from security.dependencies import (
+    can_access_machine,
+    ensure_machine_access,
+    get_current_user,
+    require_roles,
+    scope_by_machine,
+)
 
 
 router = APIRouter(prefix="/api/data", tags=["Sensor Data"])
+
+admin_only = require_roles(SUPER_ADMIN, COMPANY_ADMIN)
 
 
 # ---------- Schemas ----------
@@ -57,7 +67,9 @@ def _normalize_ts(ts: Optional[datetime]) -> datetime:
 # ---------- Endpoints ----------
 
 @router.post("/ingest", response_model=SensorDataResponse, status_code=201)
-def ingest(data: SensorDataPoint, db: Session = Depends(get_db)):
+def ingest(data: SensorDataPoint, db: Session = Depends(get_db), user: User = Depends(admin_only)):
+    # Manual/test upload. The ESP32 will use its own device-key endpoint (Step 4).
+    ensure_machine_access(data.machine_id, user, db)
     if not data.values:
         raise HTTPException(400, "Sensor values cannot be empty.")
 
@@ -74,7 +86,8 @@ def ingest(data: SensorDataPoint, db: Session = Depends(get_db)):
 
 
 @router.post("/ingest/batch", response_model=BatchSensorDataResponse, status_code=201)
-def ingest_batch(data: BatchSensorData, db: Session = Depends(get_db)):
+def ingest_batch(data: BatchSensorData, db: Session = Depends(get_db), user: User = Depends(admin_only)):
+    ensure_machine_access(data.machine_id, user, db)
     batch_ts = _normalize_ts(data.timestamp)
     stored: List[SensorData] = []
 
@@ -111,8 +124,9 @@ def get_data(
     sensor_id: Optional[str] = Query(default=None),
     limit: int = Query(default=100, ge=1, le=5000),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
-    q = db.query(SensorData)
+    q = scope_by_machine(db.query(SensorData), SensorData.machine_id, user, db)
     if machine_id:
         q = q.filter(SensorData.machine_id == machine_id)
     if sensor_id:
@@ -125,7 +139,9 @@ def get_machine_data(
     machine_id: str,
     limit: int = Query(default=100, ge=1, le=5000),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
+    ensure_machine_access(machine_id, user, db)
     return (
         db.query(SensorData)
         .filter(SensorData.machine_id == machine_id)
@@ -140,9 +156,10 @@ def get_sensor_history(
     sensor_id: str,
     limit: int = Query(default=100, ge=1, le=5000),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     return (
-        db.query(SensorData)
+        scope_by_machine(db.query(SensorData), SensorData.machine_id, user, db)
         .filter(SensorData.sensor_id == sensor_id)
         .order_by(SensorData.timestamp.desc())
         .limit(limit)
@@ -151,7 +168,8 @@ def get_sensor_history(
 
 
 @router.get("/machine/{machine_id}/latest", response_model=List[SensorDataResponse])
-def get_latest(machine_id: str, db: Session = Depends(get_db)):
+def get_latest(machine_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    ensure_machine_access(machine_id, user, db)
     rows = (
         db.query(SensorData)
         .filter(SensorData.machine_id == machine_id)
@@ -169,8 +187,9 @@ def get_latest(machine_id: str, db: Session = Depends(get_db)):
 def count_data(
     machine_id: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
-    q = db.query(SensorData)
+    q = scope_by_machine(db.query(SensorData), SensorData.machine_id, user, db)
     if machine_id:
         q = q.filter(SensorData.machine_id == machine_id)
     return {"count": q.count()}

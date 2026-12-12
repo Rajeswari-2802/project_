@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from database.connection import SessionLocal
 from database.tables import create_all_tables
-from api import alerts, data, machines, predictions, sensors
+from api import alerts, auth, companies, data, machines, predictions, sensors, users
 from models.machine import Machine
 from models.sensor import Sensor
 from models.sensor_data import SensorData
@@ -52,6 +52,9 @@ app.add_middleware(
 # ROUTERS
 # ============================================================
 
+app.include_router(auth.router)
+app.include_router(companies.router)
+app.include_router(users.router)
 app.include_router(machines.router)
 app.include_router(sensors.router)
 app.include_router(data.router)
