@@ -8,3 +8,6 @@ __pycache__/
 
 # Local secrets
 .env
+
+# Device keys created by seed_devices.py (secrets: never commit)
+device_keys.json

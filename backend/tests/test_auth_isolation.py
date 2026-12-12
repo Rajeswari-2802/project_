@@ -7,12 +7,7 @@ Run from the backend folder:
 They use a temporary database file, so your real sumatex.db is never touched.
 """
 
-import os
-import tempfile
-
-# Point the app at a throwaway database BEFORE importing anything from the backend.
-_TMP_DIR = tempfile.mkdtemp(prefix="sumatex_test_")
-os.environ["DATABASE_URL"] = "sqlite:///" + os.path.join(_TMP_DIR, "test.db").replace("\\", "/")
+# The throwaway test database is set up in tests/conftest.py.
 
 import pytest
 from fastapi.testclient import TestClient

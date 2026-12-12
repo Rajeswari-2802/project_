@@ -6,6 +6,8 @@ from models.sensor_data import SensorData
 from models.feature import Feature
 from models.prediction import Prediction
 from models.alert import Alert
+from models.device import Device
+from models.feature_record import FeatureRecord
 
 __all__ = [
     "Company",
@@ -16,4 +18,6 @@ __all__ = [
     "Feature",
     "Prediction",
     "Alert",
+    "Device",
+    "FeatureRecord",
 ]
