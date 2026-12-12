@@ -1,4 +1,5 @@
 from ml.inference.fusion import fusion_predict
+from ml.inference.predict import predict as ml_predict
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 

@@ -1,0 +1,10 @@
+# Python virtual environment (each person creates their own)
+venv/
+.venv/
+
+# Python cache files
+__pycache__/
+*.pyc
+
+# Local secrets
+.env

@@ -1,0 +1,14 @@
+# SUMA-TEX backend dependencies
+# Install with:  pip install -r requirements.txt
+#
+# scikit-learn is pinned: the saved models in ml/models/ were created with 1.9.1
+# and may fail to load with a different version.
+
+fastapi
+uvicorn[standard]
+sqlalchemy
+pydantic-settings
+scikit-learn==1.9.1
+pandas
+numpy
+joblib
