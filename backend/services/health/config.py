@@ -37,6 +37,10 @@ EPS_REL = 0.02                   # eps also includes 2 % of |mean|, so a near-co
                                  # feature cannot produce huge z for tiny changes
 
 # ---------------- Scoring and status (Sections V, VII) ----------------
+# Sensors whose features are scored. Normally all four. The evaluation script
+# changes this for the modality ablation study (Paper 2, Table I). The operating
+# state is always taken from current RMS, even when current is not scored.
+SCORED_MODALITIES = ["vibration", "acoustic", "temperature", "current"]
 MODALITY_FLAG = 3.0              # a sensor "agrees" there is a deviation above this
 T_WARN = 3.0                     # a window is "flagged" at or above this anomaly score
 T_ABNORMAL = 4.5

@@ -44,13 +44,17 @@ def _rms(values: List[float]) -> Optional[float]:
 
 
 def compute_deviation(features: Dict[str, Optional[float]], stats: Dict[str, dict], needed: int) -> Deviation:
+    scored_names = {n for m in config.SCORED_MODALITIES for n in FEATURES_BY_MODALITY[m]}
     z: Dict[str, Optional[float]] = {}
     for name, x in features.items():
         stat = stats.get(name)
-        z[name] = z_score(x, stat) if (x is not None and usable_for_scoring(stat, needed)) else None
+        ok = x is not None and name in scored_names and usable_for_scoring(stat, needed)
+        z[name] = z_score(x, stat) if ok else None
 
     modality_scores = {
-        m: _rms([z[n] for n in FEATURES_BY_MODALITY[m] if z.get(n) is not None]) for m in MODALITIES
+        m: (_rms([z[n] for n in FEATURES_BY_MODALITY[m] if z.get(n) is not None])
+            if m in config.SCORED_MODALITIES else None)
+        for m in MODALITIES
     }
     scored = [v for v in z.values() if v is not None]
     present = [v for v in modality_scores.values() if v is not None]

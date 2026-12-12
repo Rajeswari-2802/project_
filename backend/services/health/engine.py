@@ -121,7 +121,11 @@ def assess(record: FeatureRecord, db: Session) -> ConditionAssessment:
 
     # ---- Baseline ready: score this window ----
     dev = compute_deviation(features, row.stats, needed)
-    flagged = dev.anomaly_score is not None and dev.anomaly_score >= config.T_WARN
+    # Only windows in a STABLE state can count towards an alarm. A window at a
+    # load change (or one whose current sits right on a state boundary) may be
+    # compared with the wrong state's baseline; it is still scored and stored,
+    # but it cannot raise an alarm by itself (Paper 2, Section III-B).
+    flagged = stable and dev.anomaly_score is not None and dev.anomaly_score >= config.T_WARN
     persistence = int(flagged) + sum(p.flagged for p in previous)
 
     if record.quality_status == "SENSOR_ERROR" or dev.anomaly_score is None:

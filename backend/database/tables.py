@@ -12,6 +12,7 @@ from models.device import Device
 from models.feature_record import FeatureRecord
 from models.baseline import BaselineVersion, MachineBaseline
 from models.assessment import ConditionAssessment
+from models.recording import Recording
 
 
 def create_all_tables():
@@ -39,5 +40,6 @@ __all__ = [
     "MachineBaseline",
     "BaselineVersion",
     "ConditionAssessment",
+    "Recording",
     "create_all_tables",
 ]

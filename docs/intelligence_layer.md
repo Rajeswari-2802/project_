@@ -39,7 +39,8 @@ z_f = (x_f − μ_f) / (σ_f + ε_f),   ε_f = 10⁻⁶ + 0.02·|μ_f|
 - Using max means a fault visible on one sensor only (e.g. unsteady current) is not diluted by three healthy sensors. Agreement between sensors raises severity.
 
 ## 6. Persistence and status (Section VII-A)
-A window is *flagged* when `A ≥ 3.0`. Persistence `P` = flagged windows among the last 5.
+A window is *flagged* when `A ≥ 3.0` **and its operating state is stable**. Persistence `P` = flagged windows among the last 5.
+Windows at a load change are still scored and stored, but cannot raise an alarm. Without this rule, high-load windows whose current dipped just below the state boundary were compared with the RUN baseline. On the synthetic evaluation set those boundary windows caused all of the false alarms on normal runs.
 
 | Status | Rule |
 |---|---|
@@ -71,6 +72,9 @@ One open alert per machine: a worse status **escalates** it rather than creating
 
 ## 10. Traceability record (Section VIII)
 Each window stores machine ID, timestamp, DEMO/REAL mode, operating state, engine version, baseline version, all z-scores, per-sensor scores, anomaly score, health indicator, persistence, top features, explanation and missing-data flags (`condition_assessments` table).
+
+## Evaluation tooling (Paper 2, Table I)
+- `python -m ml.evaluation.evaluate --data <dataset.csv>` compares a fixed global threshold, a machine baseline (no state, no adaptation), one-class ML (Isolation Forest) and this framework (replayed through the real engine), plus a modality ablation. See `docs/evaluation.md`.
 
 ## Verified behaviour (synthetic DEMO data, automated tests)
 - 36 min of healthy data with IDLE/RUN/HIGH_LOAD cycling: 956 NORMAL windows, **0 alerts**.

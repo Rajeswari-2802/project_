@@ -11,3 +11,7 @@ __pycache__/
 
 # Device keys created by seed_devices.py (secrets: never commit)
 device_keys.json
+
+# Generated datasets and evaluation results (re-create them with the scripts)
+ml/datasets/*.csv
+ml/results/
