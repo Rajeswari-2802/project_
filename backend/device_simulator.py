@@ -17,7 +17,7 @@ What each demo loom does (all values are SYNTHETIC):
               (tests that missing data is flagged, never treated as normal)
     LOOM-003  healthy at first, then a slow bearing-like drift:
               vibration RMS, kurtosis, acoustic energy and temperature creep up
-    LOOM-004  higher, unsteady motor current (load / electrical anomaly)
+    LOOM-004  healthy at first, then unsteady motor current (2 min after the drift starts)
 All looms switch between IDLE, RUN and HIGH_LOAD so that operating-state
 detection (Step 5) has something to detect.
 """
@@ -42,11 +42,11 @@ BUFFER_LIMIT = 300  # like the ESP32 ring buffer: keep at most ~10 min of unsent
 # ---------------- operating-state schedule ----------------
 
 def operating_state(t_s: float, offset: float) -> str:
-    """Repeating 5-minute cycle: 30 s idle, 3.5 min run, 1 min high load."""
-    phase = (t_s + offset) % 300
-    if phase < 30:
+    """Repeating 3-minute cycle: 20 s idle, 130 s run, 30 s high load."""
+    phase = (t_s + offset) % 180
+    if phase < 20:
         return "IDLE"
-    if phase < 240:
+    if phase < 150:
         return "RUN"
     return "HIGH_LOAD"
 
@@ -102,8 +102,9 @@ def make_features(machine_id: str, state: str, t_s: float, drift_after_s: float)
     # ---- current (A) ----
     i_rms = (3.8 * load + 0.3) * g(1, 0.02)
     i_var = 0.10 * load + 0.02
-    if machine_id == "LOOM-004" and running:
-        i_rms *= 1.35
+    # LOOM-004: unsteady current starts a little after LOOM-003's drift.
+    if machine_id == "LOOM-004" and running and t_s > drift_after_s + 120:
+        i_rms *= 1.08
         i_var *= 3.0 + abs(g(0, 1.0))
     features.update({
         "current_rms": i_rms,
@@ -139,7 +140,7 @@ def main() -> None:
         raise SystemExit("No matching devices in device_keys.json.")
 
     seq = {d: 0 for d in devices}
-    offsets = {d: random.uniform(0, 300) for d in devices}
+    offsets = {d: random.uniform(0, 180) for d in devices}
     pending = {d: deque(maxlen=BUFFER_LIMIT) for d in devices}
     start = time.monotonic()
     drift_after_s = args.drift_after * 60
@@ -184,8 +185,11 @@ def main() -> None:
                     if r.status_code in (200, 201):
                         pending[device_id].popleft()
                         sent += 1
-                        if r.status_code == 201 and r.json().get("quality_status") != "OK":
-                            note = r.json()["quality_status"]
+                        if r.status_code == 201:
+                            body = r.json()
+                            note = body.get("condition_status") or ""
+                            if body.get("quality_status") != "OK":
+                                note = f"{note} {body['quality_status']}".strip()
                     elif r.status_code == 401:
                         raise SystemExit(f"{device_id}: key rejected. Run seed_devices.py again.")
                     else:

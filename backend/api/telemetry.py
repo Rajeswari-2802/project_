@@ -12,6 +12,7 @@ machine abnormality. This module covers the first four. Machine abnormality
 comes from the intelligence layer (Step 5).
 """
 
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
@@ -29,6 +30,9 @@ from security.dependencies import ensure_machine_access, get_current_user
 from security.device_keys import device_key_matches
 from services.features.feature_spec import FEATURE_NAMES, FEATURE_SPEC_VERSION, OBSERVATION_PERIOD_S
 from services.preprocessing.validation import validate_feature_vector
+from services.health import engine
+
+log = logging.getLogger("suma-tex.telemetry")
 
 
 router = APIRouter(prefix="/api/telemetry", tags=["Telemetry (ESP32)"])
@@ -146,12 +150,25 @@ def ingest_telemetry(
         return {"status": "duplicate"}
     db.refresh(record)
 
+    # 6. Intelligence layer (Step 5). The window is already safely stored, so an
+    #    engine error never loses data; it is logged and the device still gets 201.
+    condition_status, health = None, None
+    try:
+        assessment = engine.assess(record, db)
+        db.commit()
+        condition_status, health = assessment.status, assessment.health_indicator
+    except Exception:
+        db.rollback()
+        log.exception("Intelligence engine failed for record %s", record.id)
+
     return {
         "status": "stored",
         "record_id": record.id,
         "quality_status": result.quality_status,
         "missing_features": result.missing,
         "invalid_features": result.invalid,
+        "condition_status": condition_status,
+        "health_indicator": health,
     }
 
 
@@ -205,7 +222,11 @@ class MachineConnectionStatus(BaseModel):
 @router.get("/machine/{machine_id}/status", response_model=MachineConnectionStatus)
 def connection_status(machine_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     ensure_machine_access(machine_id, user, db)
+    return machine_connection(machine_id, db)
 
+
+def machine_connection(machine_id: str, db: Session) -> dict:
+    """Connection + sensor health for one machine (no access check: callers must do it)."""
     devices = db.query(Device).filter_by(machine_id=machine_id, active=True).all()
     if not devices:
         return {"machine_id": machine_id, "connection": "NO_DEVICE"}

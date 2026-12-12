@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from database.connection import SessionLocal
 from database.tables import create_all_tables
-from api import alerts, auth, companies, data, devices, machines, predictions, sensors, telemetry, users
+from api import alerts, auth, companies, data, devices, health, machines, predictions, sensors, telemetry, users
 from models.machine import Machine
 from models.sensor import Sensor
 from models.sensor_data import SensorData
@@ -59,6 +59,7 @@ app.include_router(machines.router)
 app.include_router(sensors.router)
 app.include_router(devices.router)
 app.include_router(telemetry.router)
+app.include_router(health.router)
 app.include_router(data.router)
 app.include_router(predictions.router)
 app.include_router(alerts.router)

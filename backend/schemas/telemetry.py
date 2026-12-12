@@ -64,3 +64,5 @@ class TelemetryAck(BaseModel):
     quality_status: Optional[str] = None
     missing_features: list = []
     invalid_features: list = []
+    condition_status: Optional[str] = None    # from the intelligence layer (Step 5)
+    health_indicator: Optional[float] = None  # PROTOTYPE, 0-100

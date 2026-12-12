@@ -10,6 +10,8 @@ from models.prediction import Prediction
 from models.alert import Alert
 from models.device import Device
 from models.feature_record import FeatureRecord
+from models.baseline import BaselineVersion, MachineBaseline
+from models.assessment import ConditionAssessment
 
 
 def create_all_tables():
@@ -34,5 +36,8 @@ __all__ = [
     "Alert",
     "Device",
     "FeatureRecord",
+    "MachineBaseline",
+    "BaselineVersion",
+    "ConditionAssessment",
     "create_all_tables",
 ]
